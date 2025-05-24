@@ -1,0 +1,6 @@
+{
+    "user_currencies": ["USD", "EUR"],
+    "user_stocks": ["GAZP", "SBER"],
+    "fallback_rates": {"USD": 75.0, "EUR": 85.0},
+    "fallback_prices": {"GAZP": 180.5, "SBER": 250.3}
+}
