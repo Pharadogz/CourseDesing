@@ -55,7 +55,7 @@ def spending_by_category(transactions: pd.DataFrame, category: str, date: Option
         (transactions["Категория"] == category)
         & (transactions["Дата операции"] >= three_months_ago)
         & (transactions["Дата операции"] <= date)
-        ]
+    ]
 
     # Проверка на наличие отфильтрованных расходов
     if filtered_expenses.empty:

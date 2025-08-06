@@ -1,45 +1,81 @@
-import json
 import logging
-from collections import defaultdict
-from datetime import datetime
-from functools import reduce
+from datetime import datetime, timedelta
+from functools import wraps
+from typing import Optional
 
+import pandas as pd
+
+from config import file_path
+
+# Настройка логирования
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def get_beneficial_cashback_categories(data, year, month):
-    """
-    Функция «Выгодные категории повышенного кешбэка»
+def log_report_to_file(filename):
+    """Декоратор для записи отчета в файл."""
 
-    :param data: Список транзакций
-    :param year: Год для анализа
-    :param month: Месяц для анализа
-    :return: JSON строка с анализом кэшбэка по категориям
-    """
+    def wrapper(func):
+        @wraps(func)
+        def inner(*args, **kwargs):
+            df = func(*args, **kwargs)
+            logger.info("Проверка: являются ли данные датафреймом")
+            if isinstance(df, pd.DataFrame):
+                logger.info("Запись отчёта в файл")
+                df.to_json(filename, orient="records", lines=True, force_ascii=False)
+            else:
+                logger.error("Данные не являются датафреймом. В файл записаны не будут")
+            return df
 
-    logger.info("Начинается анализ категорий кешбэка за %d-%02d", year, month)
+        return inner
 
-    # Функция для фильтрации транзакций по году и месяцу
-    is_in_month = (
-        lambda x: datetime.strptime(x["date"], "%Y-%m-%d").year == year
-                  and datetime.strptime(x["date"], "%Y-%m-%d").month == month
-    )
+    return wrapper
 
-    filtered_transactions = list(filter(is_in_month, data))
-    logger.info("Отфильтрованные транзакции: %s", filtered_transactions)
 
-    # Функция для аккумулирования сумм по категориям
-    def accumulate(acc, transaction):
-        category = transaction["category"]
-        amount = abs(transaction["amount"])
-        acc[category] += amount
-        return acc
+def spending_by_category(transactions: pd.DataFrame, category: str, date: Optional[str] = None) -> dict:
+    """Функция для вычисления трат по категории за последние три месяца."""
 
-    category_cashback = reduce(accumulate, filtered_transactions, defaultdict(int))
+    if "Категория" in transactions.columns:
+        category_data = transactions["Категория"]
+        print(category_data)
+    else:
+        print("Столбец 'Категория' не найден.")
+        return {}
 
-    # Формируем кэшбэк (1% от суммы) и превращаем его в обычный словарь
-    cashbacks = {category: round(amount * 0.01) for category, amount in category_cashback.items()}
+    if date is None:
+        date = datetime.now()
+    else:
+        date = datetime.strptime(date, "%Y-%m-%d")
 
-    logger.info("Сумма cashback: %s", cashbacks)
+    # Получение даты три месяца назад
+    three_months_ago = date - timedelta(days=90)
 
-    return json.dumps(cashbacks, ensure_ascii=False, indent=4)
+    # Фильтрация DataFrame по категории и дате
+    filtered_expenses = transactions[
+        (transactions["Категория"] == category)
+        & (transactions["Дата операции"] >= three_months_ago)
+        & (transactions["Дата операции"] <= date)
+    ]
+
+    # Проверка на наличие отфильтрованных расходов
+    if filtered_expenses.empty:
+        logger.warning(f"Нет расходов для категории '{category}' за указанный период.")
+        return {
+            "category": category,
+            "total_expenses": 0,
+            "date_from": three_months_ago.strftime("%Y-%m-%d"),
+            "date_to": date.strftime("%Y-%m-%d"),
+        }
+
+    # Подсчет общих трат
+    total_expenses = filtered_expenses["Сумма операции"].sum()
+
+    report = {
+        "category": category,
+        "total_expenses": total_expenses,
+        "date_from": three_months_ago.strftime("%Y-%m-%d"),
+        "date_to": date.strftime("%Y-%m-%d"),
+    }
+
+    logger.info(f"Отчет создан для категории '{category}': {report}")
+    return report
